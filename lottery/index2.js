@@ -28,6 +28,7 @@ var lottery_default = {
         const idx = i;
         const { link, name } = draws[idx];
         const task_page = await context.newPage();
+        let unavailableAd = false;
         const recaptcha = { process: false };
         task_page.on("response", async (response) => {
           if (response.url().includes("recaptcha/api2/userverify")) {
@@ -108,7 +109,8 @@ var lottery_default = {
             ).catch(() => {
             }) || "";
             if (ad_status.includes("目前無廣告可播")) {
-              logger.warn(`${name}：目前無廣告可播，網站要求稍後再試；本次先跳過，不重複嘗試，也不偽造廣告完成狀態`);
+              unavailableAd = true;
+              logger.warn(`${name}：目前無廣告可播，未取得網站免廣告兌換資格；停止此商品的本輪任務，不呼叫 finish_ad.php，也不重複嘗試`);
               break;
             }
             let ad_frame;
@@ -158,6 +160,9 @@ var lottery_default = {
           } catch (err) {
             logger.error("!", err);
           }
+        }
+        if (unavailableAd) {
+          logger.info(`${name} 已保留為未完成項目，等待網站恢復廣告或提供正式免廣告資格`);
         }
         await task_page.close();
       });
