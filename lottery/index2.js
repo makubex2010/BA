@@ -115,22 +115,21 @@ var lottery_default = {
             } else if (ad_status.includes("\u89C0\u770B\u5EE3\u544A")) {
               logger.log(`\u6B63\u5728\u89C0\u770B\u5EE3\u544A`);
               await task_page.click('button:has-text("\u78BA\u5B9A")');
-              await task_page.waitForSelector("ins iframe").catch((...args) => logger.error(...args));
-              await task_page.waitForTimeout(1e3);
-              const ad_iframe = await task_page.$("ins iframe").catch(
-                (...args) => logger.error(...args)
-              );
-              try {
-                ad_frame = await ad_iframe.contentFrame();
-                await shared.ad_handler({ ad_frame });
-              } catch (err) {
-                logger.error(err);
+              const ad_iframe = await task_page.waitForSelector("ins iframe", { timeout: 15000 });
+              ad_frame = await ad_iframe.contentFrame().catch(() => null);
+              if (!ad_frame) throw new Error("廣告框架未載入，無法開始正常廣告流程");
+              const adCompleted = await shared.ad_handler({ ad_frame, page: task_page, timeout: 180 });
+              if (adCompleted !== true) {
+                throw new Error("廣告未回報完成，停止兌換");
               }
-              await task_page.waitForTimeout(1e3);
+              await task_page.waitForTimeout(1000);
             } else if (ad_status) {
               logger.log(ad_status);
             }
             const final_url = task_page.url();
+            if (!ad_status.includes("\u89C0\u770B\u5EE3\u544A") && final_url.includes("/buyD.php") && final_url.includes("ad=1")) {
+              logger.info("網站未要求播放廣告，且已自行導向兌換結算頁，依網站提供的資格繼續");
+            }
             if (final_url.includes("/buyD.php") && final_url.includes("ad=1")) {
               logger.log(`\u6B63\u5728\u78BA\u8A8D\u7D50\u7B97\u9801\u9762`);
               await checkInfo(task_page, logger).catch(
