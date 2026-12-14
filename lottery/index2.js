@@ -107,6 +107,10 @@ var lottery_default = {
               (elm) => elm.innerText
             ).catch(() => {
             }) || "";
+            if (ad_status.includes("目前無廣告可播")) {
+              logger.warn(`${name}：目前無廣告可播，網站要求稍後再試；本次先跳過，不重複嘗試，也不偽造廣告完成狀態`);
+              break;
+            }
             let ad_frame;
             if (ad_status.includes("\u5EE3\u544A\u80FD\u91CF\u88DC\u5145\u4E2D")) {
               logger.error("\u5EE3\u544A\u80FD\u91CF\u88DC\u5145\u4E2D");
