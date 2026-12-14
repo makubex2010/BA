@@ -115,6 +115,10 @@ var lottery_default = {
               (elm) => elm.innerText
             ).catch(() => {
             }) || "";
+            if (ad_status.includes("目前無廣告可播")) {
+              logger.warn(`${name}：目前無廣告可播，網站要求稍後再試；本次先跳過，不重複嘗試，也不偽造廣告完成狀態`);
+              break;
+            }
             let ad_frame;
             let adRequired = false;
             let adCompleted = false;
