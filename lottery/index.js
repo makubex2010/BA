@@ -38,7 +38,7 @@ var lottery_default = {
           try {
             if (responseUrl.includes("/ajax/check_ad.php")) {
               adServerStatusSeen = true;
-              const raw = (await response.text()).replace(/^\\)\\]}'\\s*/, "");
+              const raw = (await response.text()).replace(/^\)\]}'\s*/, "");
               const payload = JSON.parse(raw);
               const scanFinished = (value, depth = 0) => {
                 if (!value || typeof value !== "object" || depth > 6) return false;
