@@ -223,27 +223,63 @@ async function getList(page, logger) {
   return draws;
 }
 async function checkInfo(page, logger) {
+  const selectors = {
+    name: "#name",
+    tel: "#tel",
+    city: "[name=city]",
+    country: "[name=country]",
+    address: "#address"
+  };
+
   try {
-    const name = await page.$eval("#name", (elm) => elm.value);
-    const tel = await page.$eval("#tel", (elm) => elm.value);
-    const city = await page.$eval("[name=city]", (elm) => elm.value);
-    const country = await page.$eval("[name=country]", (elm) => elm.value);
-    const address = await page.$eval("#address", (elm) => elm.value);
-    if (!name)
-      logger.log("\u7121\u6536\u4EF6\u4EBA\u59D3\u540D");
-    if (!tel)
-      logger.log("\u7121\u6536\u4EF6\u4EBA\u96FB\u8A71");
-    if (!city)
-      logger.log("\u7121\u6536\u4EF6\u4EBA\u57CE\u5E02");
-    if (!country)
-      logger.log("\u7121\u6536\u4EF6\u4EBA\u5340\u57DF");
-    if (!address)
-      logger.log("\u7121\u6536\u4EF6\u4EBA\u5730\u5740");
-    if (!name || !tel || !city || !country || !address)
-      throw new Error("\u8B66\u544A\uFF1A\u6536\u4EF6\u4EBA\u8CC7\u6599\u4E0D\u5168");
+    await page.waitForSelector("#buyD", { state: "attached", timeout: 15000 });
+    await page.waitForFunction((map) => {
+      return Object.values(map).every((selector) => {
+        const element = document.querySelector(selector);
+        return !!(element && "value" in element);
+      });
+    }, selectors, { timeout: 15000 });
   } catch (err) {
-    logger.error(err);
+    const diagnostic = await page.evaluate(() => ({
+      url: location.href,
+      title: document.title,
+      hasBuyForm: !!document.querySelector("#buyD"),
+      fields: ["#name", "#tel", "[name=city]", "[name=country]", "#address"].map((selector) => ({
+        selector,
+        exists: !!document.querySelector(selector)
+      })),
+      body: (document.body?.innerText || "").slice(0, 1200)
+    })).catch(() => ({ url: page.url() }));
+    logger.error("結算頁收件欄位尚未載入：" + JSON.stringify(diagnostic));
+    throw new Error("找不到完整的結算頁收件欄位，請確認是否已進入 buyD 結算頁；" + page.url());
   }
+
+  const values = await page.evaluate((map) => {
+    const result = {};
+    for (const [key, selector] of Object.entries(map)) {
+      const element = document.querySelector(selector);
+      result[key] = element && "value" in element
+        ? String(element.value || "").trim()
+        : "";
+    }
+    return result;
+  }, selectors);
+
+  const labels = {
+    name: "收件人姓名",
+    tel: "收件人電話",
+    city: "城市",
+    country: "區域",
+    address: "地址"
+  };
+  const missing = Object.keys(labels).filter((key) => !values[key]);
+  if (missing.length) {
+    logger.error("收件資料不完整：" + missing.map((key) => labels[key]).join("、") +
+      "；欄位值：" + JSON.stringify(values));
+    throw new Error("警告：收件人資料不全");
+  }
+
+  logger.info("收件資料檢查完成");
 }
 async function confirm(page, logger, recaptcha) {
   try {
