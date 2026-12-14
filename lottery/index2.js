@@ -29,8 +29,26 @@ var lottery_default = {
         const { link, name } = draws[idx];
         const task_page = await context.newPage();
         let unavailableAd = false;
+        let adServerFinished = false;
+        let adServerStatusSeen = false;
         const recaptcha = { process: false };
         task_page.on("response", async (response) => {
+          if (response.url().includes("/ajax/check_ad.php")) {
+            try {
+              adServerStatusSeen = true;
+              const raw = (await response.text()).replace(/^\\)\\]}'\\s*/, "");
+              const payload = JSON.parse(raw);
+              const scanFinished = (value, depth = 0) => {
+                if (!value || typeof value !== "object" || depth > 6) return false;
+                if (value.finished === 1 || value.finished === "1" || value.finished === true) return true;
+                return Object.values(value).some((item) => scanFinished(item, depth + 1));
+              };
+              adServerFinished = scanFinished(payload);
+              logger.info(`check_ad.php 伺服器狀態：${adServerFinished ? "已確認完成" : "尚未確認完成"}`);
+            } catch (err) {
+              logger.warn(`check_ad.php 回應解析失敗：${err.message}`);
+            }
+          }
           if (response.url().includes("recaptcha/api2/userverify")) {
             const text = (await response.text()).replace(")]}'\n", "");
             const data = JSON.parse(text);
@@ -109,9 +127,14 @@ var lottery_default = {
             ).catch(() => {
             }) || "";
             if (ad_status.includes("目前無廣告可播")) {
-              unavailableAd = true;
-              logger.warn(`${name}：目前無廣告可播，未取得網站免廣告兌換資格；停止此商品的本輪任務，不呼叫 finish_ad.php，也不重複嘗試`);
-              break;
+              await task_page.waitForTimeout(500);
+              if (adServerStatusSeen && adServerFinished) {
+                logger.info("目前無廣告可播，但 check_ad.php 已確認伺服器端完成；依伺服器狀態繼續");
+              } else {
+                unavailableAd = true;
+                logger.warn(`${name}：目前無廣告可播，且 check_ad.php 未確認完成；保留未完成狀態，不呼叫 finish_ad.php`);
+                break;
+              }
             }
             let ad_frame;
             if (ad_status.includes("\u5EE3\u544A\u80FD\u91CF\u88DC\u5145\u4E2D")) {
@@ -126,7 +149,13 @@ var lottery_default = {
               if (!ad_frame) throw new Error("廣告框架未載入，無法開始正常廣告流程");
               const adCompleted = await shared.ad_handler({ ad_frame, page: task_page, timeout: 180 });
               if (adCompleted !== true) {
-                throw new Error("廣告未回報完成，停止兌換");
+                await task_page.waitForTimeout(1200);
+                if (adServerStatusSeen && adServerFinished) {
+                  adCompleted = true;
+                  logger.warn("廣告處理器未收到前端完成通知，但 check_ad.php 已由伺服器確認完成；依伺服器狀態繼續");
+                } else {
+                  throw new Error("廣告未回報完成，且 check_ad.php 未確認伺服器端完成；停止兌換");
+                }
               }
               await task_page.waitForTimeout(1000);
             } else if (ad_status) {
