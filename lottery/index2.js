@@ -231,8 +231,30 @@ async function checkInfo(page, logger) {
     address: "#address"
   };
 
+  await page.waitForSelector("#buyD", { state: "attached", timeout: 15000 });
+
+  // Some ad-ticket lottery checkouts intentionally have no shipping fields.
+  // Only validate recipient details when this checkout actually renders them.
+  const fieldState = await page.evaluate((map) => {
+    const entries = Object.entries(map).map(([key, selector]) => ({
+      key,
+      selector,
+      exists: !!document.querySelector(selector)
+    }));
+    return {
+      url: location.href,
+      anyRecipientField: entries.some((entry) => entry.exists),
+      allRecipientFields: entries.every((entry) => entry.exists),
+      entries
+    };
+  }, selectors);
+
+  if (!fieldState.anyRecipientField) {
+    logger.info("此兌換頁不需要收件地址資料（未提供收件欄位），略過收件資料檢查");
+    return;
+  }
+
   try {
-    await page.waitForSelector("#buyD", { state: "attached", timeout: 15000 });
     await page.waitForFunction((map) => {
       return Object.values(map).every((selector) => {
         const element = document.querySelector(selector);
@@ -240,18 +262,18 @@ async function checkInfo(page, logger) {
       });
     }, selectors, { timeout: 15000 });
   } catch (err) {
-    const diagnostic = await page.evaluate(() => ({
+    const diagnostic = await page.evaluate((map) => ({
       url: location.href,
       title: document.title,
-      hasBuyForm: !!document.querySelector("#buyD"),
-      fields: ["#name", "#tel", "[name=city]", "[name=country]", "#address"].map((selector) => ({
+      fields: Object.entries(map).map(([key, selector]) => ({
+        key,
         selector,
         exists: !!document.querySelector(selector)
       })),
       body: (document.body?.innerText || "").slice(0, 1200)
-    })).catch(() => ({ url: page.url() }));
-    logger.error("結算頁收件欄位尚未載入：" + JSON.stringify(diagnostic));
-    throw new Error("找不到完整的結算頁收件欄位，請確認是否已進入 buyD 結算頁；" + page.url());
+    }), selectors).catch(() => ({ url: page.url() }));
+    logger.error("結算頁收件欄位不完整：" + JSON.stringify(diagnostic));
+    throw new Error("此商品有收件欄位但未能完整載入，已停止兌換以避免資料錯誤；" + page.url());
   }
 
   const values = await page.evaluate((map) => {
