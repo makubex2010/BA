@@ -137,6 +137,9 @@ var lottery_default = {
               logger.log(ad_status);
             }
             const final_url = task_page.url();
+            if (!adRequired && final_url.includes("/buyD.php") && final_url.includes("ad=1")) {
+              logger.info("網站未要求播放廣告，且已自行導向兌換結算頁，依網站提供的資格繼續");
+            }
             if (adRequired && !adCompleted) {
               throw new Error("廣告尚未確認完成，禁止進入結帳");
             }
